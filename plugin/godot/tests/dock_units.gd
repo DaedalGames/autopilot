@@ -3974,9 +3974,9 @@ func flash_checks() -> void:
 ## Run sends the entry shown, and says when this project's pick isn't offered now. The frames are tests/units.gd's.
 ## (the same frames as tests/units.gd's run_choice_tests)
 const RC_AURA_LIST := {"type": "account", "mode": "aura", "signed_in": true, "run_choices": {
-	"agents": [{"id": "claude", "label": "Claude Code", "models": [{"id": "claude-opus-5-5", "label": "Autopilot's own (Claude Opus 5.5)", "own": true}]}],
+	"agents": [{"id": "claude", "label": "Claude Code", "models": [{"id": "claude-opus-5-5", "label": "Opus 5.5", "own": true}]}],
 	"models": [
-		{"id": "claude-opus-5-5", "label": "Autopilot's own (Claude Opus 5.5)", "agents": ["claude"], "playable": true, "own": true},
+		{"id": "claude-opus-5-5", "label": "Opus 5.5", "agents": ["claude"], "playable": true, "own": true},
 		{"id": "auto", "label": "Auto", "agents": ["opencode", "claude"], "playable": true},
 		{"id": "opus-5.5", "label": "Claude Opus 5.5", "agents": ["claude"], "playable": true, "cost_multiplier": 3},
 		{"id": "gpt-6.1-sol", "label": "GPT-6.1 Sol", "agents": ["codex"], "playable": true, "cost_multiplier": 1.5},
@@ -4032,7 +4032,7 @@ func run_model_checks() -> void:
 	check("model: Aura's list, the dropdown on its own line over the Time limit and Run, Autopilot's own shown first", dock._c_model.visible
 		and dock._c_model.get_parent() == dock._c_row.get_parent() and dock._c_model.get_index() < dock._c_row.get_index()
 		and dock._c_spacer.visible and dock._c_model.item_count == 5
-		and dock._c_model.get_item_text(0) == "Autopilot's own (Claude Opus 5.5)" and dock._c_model.selected == 0, dock._c_model.item_count)
+		and dock._c_model.get_item_text(0) == "Opus 5.5" and dock._c_model.selected == 0, dock._c_model.item_count)
 	# B-8: the closed box's label whole at the narrowest dock and at the board's width ("Auto" is a model of its own: a
 	# label cut to it names another one)
 	var cut := []

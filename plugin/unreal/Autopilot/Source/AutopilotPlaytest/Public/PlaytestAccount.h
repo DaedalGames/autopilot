@@ -50,7 +50,7 @@ struct AUTOPILOTPLAYTEST_API FPlaytestRunModel
 	/** The agents that play it here (more than one only for Aura's Auto: Aura's answer for the run decides). */
 	TArray<FString> Agents;
 	FString Model;
-	/** As the dropdown shows it ("Autopilot's own (Claude Opus 5.5)", "Claude Opus 5.5 · OpenCode"). */
+	/** As the dropdown shows it ("Opus 5.5", "Claude Opus 5.5 · OpenCode"). */
 	FString Label;
 	/** Autopilot's own model through Aura: a run with it asks Aura for no model. */
 	bool bOwn = false;

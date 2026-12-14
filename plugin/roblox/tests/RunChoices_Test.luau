@@ -14,9 +14,9 @@ local function check(name: string, ok: boolean)
 end
 
 local AURA_LIST = { type = "account", mode = "aura", signed_in = true, run_choices = {
-	agents = { { id = "claude", label = "Claude Code", models = { { id = "claude-opus-5-5", label = "Autopilot's own (Claude Opus 5.5)", own = true } } } },
+	agents = { { id = "claude", label = "Claude Code", models = { { id = "claude-opus-5-5", label = "Opus 5.5", own = true } } } },
 	models = {
-		{ id = "claude-opus-5-5", label = "Autopilot's own (Claude Opus 5.5)", agents = { "claude" }, playable = true, own = true },
+		{ id = "claude-opus-5-5", label = "Opus 5.5", agents = { "claude" }, playable = true, own = true },
 		{ id = "auto", label = "Auto", agents = { "opencode", "claude" }, playable = true },
 		{ id = "opus-5.5", label = "Claude Opus 5.5", agents = { "claude" }, playable = true, cost_multiplier = 3 },
 		{ id = "gpt-6.1-sol", label = "GPT-6.1 Sol", agents = { "codex" }, playable = true, cost_multiplier = 1.5 },
@@ -39,7 +39,7 @@ end
 check("no run_choices: not offered", not RC.of({ type = "account", mode = "own_keys" }).offered)
 local aura = RC.of(AURA_LIST)
 check("Aura's list, its order, own first", aura.offered and aura.auraList and not aura.commandLine and #aura.items == 5
-	and aura.items[1].own and aura.items[1].label == "Autopilot's own (Claude Opus 5.5)")
+	and aura.items[1].own and aura.items[1].label == "Opus 5.5")
 check("Auto sent with its first agent, all kept", aura.items[2].agent == "opencode" and #aura.items[2].agents == 2)
 check("Aura's entries aren't own; greyed with why", not aura.items[3].own and not aura.items[5].playable
 	and aura.items[5].reason == "not available for Autopilot runs yet"

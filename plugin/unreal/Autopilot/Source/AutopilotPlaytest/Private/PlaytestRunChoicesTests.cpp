@@ -12,9 +12,9 @@ namespace
 {
 	/** Through Aura with Aura's list: Autopilot's own first, Auto, a Claude model, an OpenAI one, a greyed one. */
 	const TCHAR* AuraListFrame = TEXT("{\"type\": \"account\", \"mode\": \"aura\", \"signed_in\": true, \"run_choices\": {"
-		"\"agents\": [{\"id\": \"claude\", \"label\": \"Claude Code\", \"models\": [{\"id\": \"claude-opus-5-5\", \"label\": \"Autopilot's own (Claude Opus 5.5)\", \"own\": true}]}],"
+		"\"agents\": [{\"id\": \"claude\", \"label\": \"Claude Code\", \"models\": [{\"id\": \"claude-opus-5-5\", \"label\": \"Opus 5.5\", \"own\": true}]}],"
 		"\"models\": ["
-		"{\"id\": \"claude-opus-5-5\", \"label\": \"Autopilot's own (Claude Opus 5.5)\", \"agents\": [\"claude\"], \"playable\": true, \"own\": true},"
+		"{\"id\": \"claude-opus-5-5\", \"label\": \"Opus 5.5\", \"agents\": [\"claude\"], \"playable\": true, \"own\": true},"
 		"{\"id\": \"auto\", \"label\": \"Auto\", \"agents\": [\"opencode\", \"claude\"], \"playable\": true},"
 		"{\"id\": \"opus-5.5\", \"label\": \"Claude Opus 5.5\", \"agents\": [\"claude\"], \"playable\": true, \"cost_multiplier\": 3},"
 		"{\"id\": \"gpt-6.1-sol\", \"label\": \"GPT-6.1 Sol\", \"agents\": [\"codex\"], \"playable\": true, \"cost_multiplier\": 1.5},"
@@ -65,7 +65,7 @@ bool FPlaytestRunChoicesReadTest::RunTest(const FString& Parameters)
 	if (TestEqual(TEXT("five entries"), Aura.Items.Num(), 5))
 	{
 		TestTrue(TEXT("own first"), Aura.Items[0].bOwn && Aura.Items[0].Model == TEXT("claude-opus-5-5"));
-		TestEqual(TEXT("own's label"), Aura.Items[0].Label, FString(TEXT("Autopilot's own (Claude Opus 5.5)")));
+		TestEqual(TEXT("own's label"), Aura.Items[0].Label, FString(TEXT("Opus 5.5")));
 		TestEqual(TEXT("Auto sent with its first agent"), Aura.Items[1].Agent, FString(TEXT("opencode")));
 		TestEqual(TEXT("Auto's agents"), Aura.Items[1].Agents.Num(), 2);
 		TestFalse(TEXT("Aura's entries aren't own"), Aura.Items[2].bOwn);

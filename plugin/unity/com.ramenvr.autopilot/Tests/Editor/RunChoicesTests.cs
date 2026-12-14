@@ -13,9 +13,9 @@ namespace Autopilot.Playtest.Tests
     public class RunChoicesTests
     {
         const string AuraListFrame = "{\"type\": \"account\", \"mode\": \"aura\", \"signed_in\": true, \"run_choices\": {"
-            + "\"agents\": [{\"id\": \"claude\", \"label\": \"Claude Code\", \"models\": [{\"id\": \"claude-opus-5-5\", \"label\": \"Autopilot's own (Claude Opus 5.5)\", \"own\": true}]}],"
+            + "\"agents\": [{\"id\": \"claude\", \"label\": \"Claude Code\", \"models\": [{\"id\": \"claude-opus-5-5\", \"label\": \"Opus 5.5\", \"own\": true}]}],"
             + "\"models\": ["
-            + "{\"id\": \"claude-opus-5-5\", \"label\": \"Autopilot's own (Claude Opus 5.5)\", \"agents\": [\"claude\"], \"playable\": true, \"own\": true},"
+            + "{\"id\": \"claude-opus-5-5\", \"label\": \"Opus 5.5\", \"agents\": [\"claude\"], \"playable\": true, \"own\": true},"
             + "{\"id\": \"auto\", \"label\": \"Auto\", \"agents\": [\"opencode\", \"claude\"], \"playable\": true},"
             + "{\"id\": \"opus-5.5\", \"label\": \"Claude Opus 5.5\", \"agents\": [\"claude\"], \"playable\": true, \"cost_multiplier\": 3},"
             + "{\"id\": \"gpt-6.1-sol\", \"label\": \"GPT-6.1 Sol\", \"agents\": [\"codex\"], \"playable\": true, \"cost_multiplier\": 1.5},"
@@ -58,7 +58,7 @@ namespace Autopilot.Playtest.Tests
             var aura = Account(AuraListFrame).RunChoices;
             Assert.IsTrue(aura.Offered && aura.AuraList && !aura.CommandLine);
             Assert.AreEqual(5, aura.Items.Count);
-            Assert.IsTrue(aura.Items[0].Own && aura.Items[0].Label == "Autopilot's own (Claude Opus 5.5)", "own first");
+            Assert.IsTrue(aura.Items[0].Own && aura.Items[0].Label == "Opus 5.5", "own first");
             Assert.AreEqual("opencode", aura.Items[1].Agent, "Auto sent with its first agent");
             Assert.AreEqual(2, aura.Items[1].Agents.Count);
             Assert.IsFalse(aura.Items[2].Own, "Aura's entries aren't own");
