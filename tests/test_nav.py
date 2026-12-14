@@ -42,6 +42,47 @@ def test_a_sweep_through_a_cell_opens_it_again():
     assert not nav.blocked(Vec(325, 0, Z), Z)
 
 
+def test_a_sweep_through_a_cell_opens_it_even_where_it_was_found_solid():
+    nav = NavMap()
+    at = Vec(0, 0, Z)
+    wall = {"turn": 0, "by": "wall", "normal": {"X": -1, "Y": 0}}
+    cell = Vec(337, 0, Z)
+    nav.observe(at, 0.0, [dict(wall, clear=300)], t=1.0)  # (solid behind the hit, in the cell)
+    nav.observe(at, 0.0, [dict(wall, clear=325)], t=1.5)  # (a sweep at another angle stopped in it: hit there too)
+    key = nav.key(cell)
+    assert key in nav.hits and key in nav.solid and nav.blocked(cell, Z)
+    nav.observe(at, 0.0, [{"turn": 0, "clear": 1000, "by": "reach"}], t=5.0)  # (a door opened)
+    assert not nav.blocked(cell, Z)
+    assert nav.line_free(at, Vec(900, 0, Z), Z)
+    nav.observe(at, 0.0, [dict(wall, clear=325)], t=8.0)  # (and closed again)
+    assert nav.blocked(cell, Z)
+    # (one look both through its middle and stopped in it, where it was found solid: it grazed the thing's edge, which
+    # is still there)
+    nav = NavMap()
+    nav.observe(at, 0.0, [dict(wall, clear=300)], t=1.0)
+    nav.observe(at, 0.0, [{"turn": 0, "clear": 1000, "by": "reach"}], t=2.0)
+    nav.observe(at, 0.0, [dict(wall, clear=325)], t=2.0)
+    assert nav.blocked(cell, Z)
+
+
+def test_walk_to_goes_through_a_door_it_felt_closed_once_it_opens():
+    # (a door 150 wide in a long wall, the other way round it 1500 off: walking along the closed door feels it from
+    # every side, hits in cells it found solid before; once it opens the next walk goes through it, not round)
+    door = (600, -75, 640, 75)
+    walls = [(600, -3000, 640, -75), (600, 75, 640, 1500), (600, 1700, 640, 3000)]
+    world = navsim.World(walls=walls + [door], start=(450, -500))
+    game = world.game()
+    felt, _ = world.run(walk_to(game, Vec(450, 500, Z), within=60, timeout=20), limit=25)
+    assert felt is not None and felt.ok, felt
+    world.walls = walls
+    world.pos, world.yaw, world.travelled = Vec(0, 0, Z), 0.0, 0.0
+    target = Vec(1200, 0, Z)
+    res, _ = world.run(walk_to(game, target, within=100, timeout=40), limit=45)
+    assert res is not None and res.ok, res
+    best = shortest(navsim.World(walls=walls), Vec(0, 0, Z), target, 100)
+    assert world.travelled < 1.35 * best + 300, (round(world.travelled), round(best))
+
+
 def test_marks_belong_to_their_floor():
     nav = NavMap()
     nav.observe(Vec(0, 0, Z), 0.0, [{"turn": 0, "clear": 300, "by": "wall"}], t=1.0, feet=0.0)
@@ -100,10 +141,63 @@ def test_walk_to_remembers_the_level_for_the_next_walk():
     world = navsim.World(**kw)
     game = world.game()
     first, t1 = world.run(walk_to(game, target, within=within, timeout=40), limit=45)
-    world.pos, world.yaw = Vec(0, 0, Z), 0.0  # (back to the start, as after a level restart)
+    world.pos, world.yaw = Vec(0, 0, Z), 0.0  # (back to the start, the level not started over)
     second, t2 = world.run(walk_to(game, target, within=within, timeout=40), limit=45)
     assert first.ok and second.ok
     assert t2 < t1
+
+
+def restarts_like_a_level(world, reset):
+    """The simulated level starts over on a session request (game.restart()): reset() puts it back as it began, and the
+    player at the start."""
+    real = world.request
+
+    def request(op, args=None, timeout=None):
+        if op == "session":
+            reset()
+            world.pos, world.yaw = Vec(0, 0, Z), 0.0
+        return real(op, args, timeout)
+
+    world.request = request
+
+
+def test_a_restart_forgets_the_map_as_the_level_is_back_as_it_began():
+    # A crate pushed into a corridor (game.set) shuts the short way: the walk goes round by a far gap. The restart puts
+    # the crate back where it began, out of the corridor. Kept, the map still had the corridor shut where the sonar
+    # can't see from the start, and the next walk went the long way round again (5800 cm, 20 plans, not 3400)
+    walls = [(500, -3000, 560, -150), (500, 150, 560, 2000), (500, 2300, 560, 3000),  # a wall with gaps at y 0, 2150
+             (560, 150, 3000, 200), (560, -200, 3000, -150)]  # the corridor on from the first gap
+    crate = (2500.0, -150.0, 2560.0, 150.0)
+    world = navsim.World(walls=walls + [crate])
+    game = world.game()
+    target = Vec(3500, 0, Z)
+    first, _ = world.run(walk_to(game, target, within=100, timeout=80), limit=85)
+    assert first.ok and nav_of(game).hits
+    restarts_like_a_level(world, lambda: world.walls.remove(crate))
+    assert game.restart()
+    nav = nav_of(game)
+    assert not (nav.hits or nav.solid or nav.guesses or nav.passes or nav.lingered), "the map before the restart"
+    world.travelled = 0.0
+    second, _ = world.run(walk_to(game, target, within=100, timeout=60), limit=65)
+    assert second.ok and second.data["replans"] == 0, second
+    assert world.travelled < target.x, round(world.travelled)  # (straight down the corridor)
+
+
+def test_a_restart_forgets_every_players_map():
+    # Player 2 made before player 1 walked holds its own maps; made after, it shares player 1's
+    world = navsim.World(walls=[(500, -300, 560, 300)])
+    world.hello = {"project": "sim", "features": ["players"]}
+    game = world.game()
+    early = game.player(2)
+    for g in (game, early):
+        world.run(walk_to(g, Vec(1000, 0, Z), within=100, timeout=20), limit=25)
+        world.pos, world.yaw = Vec(0, 0, Z), 0.0
+    late = game.player(3)
+    assert nav_of(early) is not nav_of(game) and nav_of(late) is nav_of(game)
+    assert nav_of(game).hits and nav_of(early).hits
+    restarts_like_a_level(world, lambda: None)
+    assert game.restart()
+    assert not (nav_of(game).hits or nav_of(early).hits or nav_of(late).hits)
 
 
 def test_walk_to_through_random_clutter():
@@ -217,12 +311,13 @@ def ring(gi, gj, r, shape):
 
 def test_walled_in_check_never_changes_the_way(monkeypatch):
     # Random maps of every mark (hits, solid, guesses, passes over them), some with a ring round the goal: closed (by
-    # blocked marks only) or with one open gap (a guess, a hit a sweep went through since, a solid cell swept), square
-    # or diamond, the start outside it, inside it or on it. The plan with the check must be the search's own.
+    # blocked marks only) or with one open gap (a guess, a hit a sweep went through since, a solid cell swept, one hit
+    # too and swept later), square or diamond, the start outside it, inside it or on it. The plan with the check must
+    # be the search's own.
     rnd = random.Random(7)
     cases, made = [], {"diamond": 0, "gap": 0, "inside": 0, "on ring": 0}
     blocked_kinds = ["hit", "solid", "hit, older pass", "hit, solid, pass"]
-    open_kinds = ["guess", "hit, newer pass", "solid, pass"]
+    open_kinds = ["guess", "hit, newer pass", "solid, pass", "hit, solid, later pass"]
     for _ in range(400):
         nav = NavMap()
         k = nav._k(Z)
@@ -261,8 +356,10 @@ def test_walled_in_check_never_changes_the_way(monkeypatch):
                     nav.guesses[key] = 3.0
                 if "older pass" in kind:
                     nav.passes[key] = 0.0  # (blocked: the hit came after it)
+                elif "later pass" in kind:
+                    nav.passes[key] = 4.0  # (open: a sweep went through its middle after the hit, solid or not)
                 elif "pass" in kind:
-                    nav.passes[key] = 3.0  # (open: a sweep went through its middle)
+                    nav.passes[key] = 3.0  # (the same look as the hit: open, but not where it was found solid)
             made["diamond"] += shape == "diamond"
             where = rnd.random()
             if where < 0.25:  # (inside the ring)
@@ -282,3 +379,83 @@ def test_walled_in_check_never_changes_the_way(monkeypatch):
     # (every kind of case was made, and the check had walled-in goals to decide, not only open ones)
     assert min(made.values()) >= 10, made
     assert sum(walled) >= 30, sum(walled)
+
+
+# -- a goal on a higher floor (navsim's blocks and ramps: the view's ways_up, the trace op) ------------------------
+
+def climb_to(world, goal, within=120, timeout=40):
+    res, seconds = world.run(walk_to(world.game(), goal, within=within, timeout=timeout), limit=timeout + 5)
+    return res, seconds
+
+
+def test_walk_to_climbs_one_ramp_all_the_way_up_as_before():
+    # (a platform 300 up, its ramp in view, off to the side of the straight way)
+    world = navsim.World(blocks=[(1200, -800, 2400, 800, 300)], ramps=[(600, 300, 1200, 600, "x", 0, 300)])
+    res, _ = climb_to(world, Vec(1800, 0, 300 + Z))
+    assert res is not None and res.ok, res
+    assert world.feet == 300
+    assert world.travelled < 2600, round(world.travelled)
+
+
+def test_walk_to_climbs_two_flights_by_their_landing():
+    # Stairs that turn back on themselves up to a platform 400 up: a flight up 200 to a landing, away from the
+    # platform, and the next back up beside it to the top. From the ground the view tells only the first (the second
+    # starts on the landing). The goal on the platform, straight ahead of the start.
+    world = navsim.World(start=(200, 0), blocks=[(1500, -3000, 3000, 3000, 400),  # the platform
+                                                 (400, 600, 700, 1200, 200),  # the landing
+                                                 (1300, 900, 1500, 1200, 400)],  # the top, beside the platform
+                         ramps=[(700, 600, 1300, 900, "x", 200, 0), (700, 900, 1300, 1200, "x", 200, 400)])
+    res, seconds = climb_to(world, Vec(2200, 0, 400 + Z))
+    assert res is not None and res.ok, res
+    assert world.feet == 400
+    # (to the first flight's foot ~1300, up both and across the landing ~1500, on to the goal ~1300)
+    assert world.travelled < 5000, round(world.travelled)
+    assert seconds < 15, seconds
+
+
+def test_walk_to_takes_the_next_flight_wherever_its_top_lies():
+    # Stairs up the front of a platform 400 up, turning aside at a landing 200 up: from the landing the second
+    # flight's top is farther from the goal than the landing is, the way on all the same.
+    world = navsim.World(start=(200, 0), blocks=[(1500, -1500, 3000, 1500, 400),  # the platform
+                                                 (1200, 0, 1500, 400, 200),  # the landing
+                                                 (1200, 1000, 1500, 1300, 400)],  # the top, beside the platform
+                         ramps=[(1200, -600, 1500, 0, "y", 0, 200), (1200, 400, 1500, 1000, "y", 200, 400)])
+    res, seconds = climb_to(world, Vec(2200, 0, 400 + Z))
+    assert res is not None and res.ok, res
+    assert world.feet == 400
+    assert world.travelled < 5000, round(world.travelled)
+
+
+def test_walk_to_a_goal_on_a_table_on_a_platform():
+    # A pickup lying on a table (100 high) on a platform 300 up: the line down from it meets the table's top, so the
+    # ramp up to the platform ends 100 short of that; up it all the same, then to the table.
+    world = navsim.World(trace=True,
+                         blocks=[(1200, -800, 2400, 800, 300), (1730, -70, 1870, 70, 400)],
+                         ramps=[(600, 300, 1200, 600, "x", 0, 300)])
+    res, _ = climb_to(world, Vec(1800, 0, 430), within=150)
+    assert res is not None and res.ok, res
+    assert world.feet == 300
+    assert world.travelled < 2800, round(world.travelled)
+
+
+def test_walk_to_leaves_a_ramp_that_goes_on_above_the_goals_floor():
+    # A long ramp up to a deck 600 up passes a platform 300 up beside it (level with it about halfway): the goal on
+    # the platform. Off the ramp where it is level with the platform, not up to the deck and down off its side.
+    world = navsim.World(trace=True, blocks=[(700, 150, 1500, 750, 300), (1600, -150, 2200, 150, 600)],
+                         ramps=[(400, -150, 1600, 150, "x", 0, 600)])
+    res, _ = climb_to(world, Vec(1100, 450, 300 + Z))
+    assert res is not None and res.ok, res
+    assert world.feet == 300
+    assert world.highest < 300 + 100, world.highest
+
+
+def test_goal_floor_by_a_line_down():
+    from autopilot.kit.control import _goal_floor
+
+    world = navsim.World(trace=True, blocks=[(0, 0, 100, 100, 250)])
+    game = world.game()
+    assert _goal_floor(game, Vec(50, 50, 400), 400) == 250  # (the top under it)
+    assert _goal_floor(game, Vec(500, 50, 150), 150) == 0  # (the ground)
+    assert _goal_floor(game, Vec(500, 50, 900), 900) == 860  # (nothing within reach under it: over a drop)
+    assert _goal_floor(game, Vec(50, 50, 200), 200) == 160  # (inside a block: the hit doesn't count)
+    assert _goal_floor(navsim.World().game(), Vec(50, 50, 400), 400) == 360  # (no trace in the plugin)

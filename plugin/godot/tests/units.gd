@@ -1350,9 +1350,9 @@ func service_tests(dir: String) -> void:
 ## The run box's Model dropdown, as the Unreal plugin's (the account frame's run_choices, autopilot/run_choice.py): read,
 ## the entry it starts on, and what a run sends. The frames are the agent service's (tests/test_run_choice.py has them).
 const AURA_LIST_FRAME := {"type": "account", "mode": "aura", "signed_in": true, "run_choices": {
-	"agents": [{"id": "claude", "label": "Claude Code", "models": [{"id": "claude-opus-5-5", "label": "Autopilot's own (Claude Opus 5.5)", "own": true}]}],
+	"agents": [{"id": "claude", "label": "Claude Code", "models": [{"id": "claude-opus-5-5", "label": "Opus 5.5", "own": true}]}],
 	"models": [
-		{"id": "claude-opus-5-5", "label": "Autopilot's own (Claude Opus 5.5)", "agents": ["claude"], "playable": true, "own": true},
+		{"id": "claude-opus-5-5", "label": "Opus 5.5", "agents": ["claude"], "playable": true, "own": true},
 		{"id": "auto", "label": "Auto", "agents": ["opencode", "claude"], "playable": true},
 		{"id": "opus-5.5", "label": "Claude Opus 5.5", "agents": ["claude"], "playable": true, "cost_multiplier": 3},
 		{"id": "gpt-6.1-sol", "label": "GPT-6.1 Sol", "agents": ["codex"], "playable": true, "cost_multiplier": 1.5},
@@ -1377,7 +1377,7 @@ func run_choice_tests() -> void:
 	var aura := Model.run_choices_of(AURA_LIST_FRAME)
 	check("run choices: Aura's list read, in its order, own first", aura.offered and aura.aura_list and not aura.command_line
 		and aura.items.size() == 5 and aura.items[0].own and aura.items[0].model == "claude-opus-5-5"
-		and aura.items[0].label == "Autopilot's own (Claude Opus 5.5)", aura)
+		and aura.items[0].label == "Opus 5.5", aura)
 	check("run choices: Auto sent with its first agent, all its agents kept", aura.items[1].agent == "opencode" and aura.items[1].agents.size() == 2)
 	check("run choices: Aura's entries aren't own; greyed with why", not aura.items[2].own and not aura.items[4].playable
 		and aura.items[4].reason == "not available for Autopilot runs yet")

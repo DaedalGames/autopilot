@@ -504,7 +504,7 @@ def accounts_after(link, n, seconds=5):
     return link.frames("account")
 
 
-OWN_LABEL = "Autopilot's own (Claude Opus 5.5)"  # (with Aura's list: told apart from Aura's own Claude models)
+OWN_LABEL = "Opus 5.5"  # (with Aura's list: the model's name alone)
 OWN_ENTRY = {"id": OPUS, "label": OWN_LABEL, "agents": ["claude"], "playable": True, "own": True}
 ONE_ITEM = {"agents": [{"id": "claude", "label": "Claude Code", "models": [{"id": OPUS, "label": "Claude Opus 5.5"}]}],
             "chosen": {"agent": "claude", "model": OPUS}}
@@ -1160,7 +1160,7 @@ def test_serve_s_model_flag_still_sets_what_the_run_box_starts_on_through_aura(s
     run_choice.started_with("claude-sonnet-5")  # (as on the base: --model before the remembered pair)
     rc = account.state(Link())["run_choices"]
     assert rc["chosen"] == {"agent": "claude", "model": "claude-sonnet-5", "own": True}
-    assert rc["models"][0] == {"id": "claude-sonnet-5", "label": "Autopilot's own (claude-sonnet-5)",
+    assert rc["models"][0] == {"id": "claude-sonnet-5", "label": "claude-sonnet-5",
                                "agents": ["claude"], "playable": True, "own": True}
     run_choice.started_with(None)
 
@@ -1239,7 +1239,7 @@ def test_an_own_model_with_an_aura_key_is_listed_beside_aura_s_entry_and_each_po
     link.auth_token = "aura-session"
     aura_with_list(signed_in, link)
     rc = account.state(link)["run_choices"]
-    assert rc["models"][0] == {"id": "opus-5.5", "label": "Autopilot's own (opus-5.5)", "agents": ["claude"],
+    assert rc["models"][0] == {"id": "opus-5.5", "label": "opus-5.5", "agents": ["claude"],
                                "playable": True, "own": True}
     assert [m for m in rc["models"][1:] if m["id"] == "opus-5.5"][0]["label"] == "Claude Opus 5.5"  # (Aura's)
     assert rc["chosen"] == {"agent": "claude", "model": "opus-5.5", "own": True}

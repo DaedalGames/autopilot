@@ -194,7 +194,7 @@ def _by_agent(view):
 def aura_menu(link=None):
     """With Aura's list for the account `link` is on: the run box's {"agents", "models", "chosen"} through Aura, else
     None. What the run box lists first and starts on is decided here alone: Autopilot's own model first (_own_item:
-    what a run with no model plays, as before the list; told apart from Aura's own Claude models by its label), then
+    what a run with no model plays, as before the list; shown by its model's name, e.g. "Opus 5.5"), then
     Aura's chat models in Aura's order. It starts as without the list: on serve's --model, else the last pick when it
     is still offered, else on Autopilot's own model, so a user who never picks asks Aura for no model, as before.
     Autopilot's own entry is told apart by what it is, not by its id: it carries "own": true, and so does a pair for
@@ -204,8 +204,8 @@ def aura_menu(link=None):
     if view is None:
         return None
     own = _own_pair()
-    label = MODEL_LABELS.get(own["model"], own["model"])
-    view = [{"id": own["model"], "label": f"Autopilot's own ({label})", "agents": [own["agent"]], "playable": True,
+    label = MODEL_LABELS.get(own["model"], own["model"]).removeprefix("Claude ")  # (shown as "Opus 5.5")
+    view = [{"id": own["model"], "label": label, "agents": [own["agent"]], "playable": True,
              "own": True}] + view
     listed, pair = _by_agent(view), remembered(AURA)
     # (one of Aura's entries is checked against Aura's entries alone, as a run checks it: _check_aura)
