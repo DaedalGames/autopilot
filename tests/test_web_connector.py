@@ -309,6 +309,21 @@ def test_the_page_size_can_be_made_smaller_for_software_drawing(monkeypatch):
         assert wc.viewport_size() == (1280, 720), bad
 
 
+def test_the_probe_ships_in_the_package_and_playwright_is_the_web_extra():
+    import fnmatch
+    import tomllib
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "pyproject.toml"), "rb") as f:
+        project = tomllib.load(f)
+    data = project["tool"]["setuptools"]["package-data"]["autopilot"]
+    assert os.path.isfile(wc.PROBE_FILE)
+    assert any(fnmatch.fnmatch("engines/web_probe.js", pattern) for pattern in data)
+    # (1.47.0 on 3.12, for its Chromium build; it doesn't install on 3.13 and later, where 1.55.0 does)
+    assert project["project"]["optional-dependencies"]["web"] == ["playwright==1.47.0; python_version < '3.13'",
+                                                                  "playwright==1.55.0; python_version >= '3.13'"]
+
+
 # -- inputs without a browser (a stand-in page) ----------------------------------------------------------------------
 
 class FakeMouse:
