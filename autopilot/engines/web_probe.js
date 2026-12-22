@@ -9,6 +9,12 @@
 //
 // When the page has no Slice host (a Slice opened outside Aura), a small AuraSlice stand-in keeps what it exposes
 // (AuraSlice.expose) readable, and its state in memory.
+//
+// For a machine that draws in software (no GPU), the connector can ask the page to draw less (window.__apConfig, set by
+// an init script before this one; all off by default):
+//   pixelRatio: the most device pixels a CSS pixel may draw (0.5 draws a quarter of the pixels, scaled up on screen);
+//   lean: shadow maps, post-processing passes and multisample antialiasing off while Autopilot plays.
+// The page's real frame times are kept for the connector either way (op 'frames').
 (function () {
   'use strict';
   if (window.__ap) return;
@@ -19,14 +25,54 @@
   var last = {}; // uuid -> [x, y, z, seconds]: for velocities
   var errors = [];
 
+  var cfg = window.__apConfig || {};
+  var realNow = performance.now.bind(performance);
+  var nativeRaf = window.requestAnimationFrame.bind(window);
   var frame = 0; // animation frames since the page started (a render() in the same frame has the same number)
-  (function count() { frame++; requestAnimationFrame(count); })();
+  var frameLog = [], lastFrameReal = -1, lastNativeTs = -1;
+  function frameStart(ts) {
+    // (every animation-frame callback of one frame gets the same native timestamp: the first one seen starts the frame)
+    if (ts === lastNativeTs) return;
+    lastNativeTs = ts;
+    frame++;
+    var n = realNow();
+    if (lastFrameReal >= 0 && frameLog.length < 100000) frameLog.push(Math.round((n - lastFrameReal) * 100) / 100);
+    lastFrameReal = n;
+  }
+  (function count(ts) { if (ts !== undefined) frameStart(ts); nativeRaf(count); })();
+  var lean = { shadows_off: 0, passes_skipped: 0, to_screen: 0, saw_pass: false };
+  if (cfg.lean) {
+    try {
+      var getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+        if (/^(webgl2?|experimental-webgl)$/.test(String(type))) attrs = Object.assign({}, attrs || {}, { antialias: false });
+        return getContext.call(this, type, attrs);
+      };
+    } catch (e) {}
+  }
   function addScene(s) { if (s && s.isScene && scenes.indexOf(s) < 0) scenes.push(s); }
   function wrapRenderer(r) {
     if (!r || renderers.indexOf(r) >= 0 || typeof r.render !== 'function') return;
     renderers.push(r);
+    if (cfg.pixelRatio > 0 && typeof r.setPixelRatio === 'function') {
+      var setPixelRatio = r.setPixelRatio;
+      r.setPixelRatio = function (v) { return setPixelRatio.call(this, Math.min(Number(v) || 1, cfg.pixelRatio)); };
+      r.setPixelRatio(r.getPixelRatio ? r.getPixelRatio() : 1);
+    }
     var render = r.render, depth = 0;
     r.render = function (scene, camera) {
+      if (cfg.lean && depth === 0) {
+        if (this.shadowMap && this.shadowMap.enabled) { this.shadowMap.enabled = false; lean.shadows_off++; }
+        // a post-processing pass draws a full-screen quad (a lone mesh, not a Scene) with an orthographic camera: skipped,
+        // and from then on the scene a composer draws into its buffer goes straight to the screen
+        if (scene && !scene.isScene && camera && camera.isOrthographicCamera) { lean.saw_pass = true; lean.passes_skipped++; return; }
+        var target = lean.saw_pass && this.getRenderTarget ? this.getRenderTarget() : null;
+        if (target && scene && scene.isScene && camera && camera.isPerspectiveCamera) {
+          this.setRenderTarget(null);
+          lean.to_screen++;
+          try { return r.render.call(this, scene, camera); } finally { this.setRenderTarget(target); }
+        }
+      }
       // The scene and camera the page is seen through: the last Scene drawn in a frame, except that a scene drawn with
       // a perspective camera isn't replaced by a later one drawn with another kind in the same frame (a HUD). A
       // render() of something that isn't a Scene (a post-processing pass's full-screen quad) changes neither, and nor
@@ -406,6 +452,12 @@
     },
     swallow_moves: function () { swallow = true; return {}; },
     feel_moves: function () { swallow = false; return {}; },
+    frames: function () {
+      // the page's real frame times since the last call (ms between frames), and its clock (seconds)
+      return { real: realNow() / 1000, intervals: frameLog.splice(0, frameLog.length),
+               pixel_ratio: renderers.length && renderers[0].getPixelRatio ? renderers[0].getPixelRatio() : null,
+               lean: cfg.lean ? { shadows_off: lean.shadows_off, passes_skipped: lean.passes_skipped, to_screen: lean.to_screen } : null };
+    },
     eval: function (a) {
       // (a promise that never settles would hold the connector's one browser thread: it gets timeout_ms, then fails)
       var r = (0, eval)(String(a.code)), ms = a.timeout_ms || 10000, timer;

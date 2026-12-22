@@ -490,3 +490,13 @@ def test_a_job_whose_caller_gave_up_is_not_run_later():
     assert ran == []  # (the key isn't pressed once nobody waits for it)
     b.jobs.put(None)
     b.thread.join(2)
+
+
+def test_drawing_less_is_asked_from_the_environment_and_off_by_default():
+    assert wc.draw_config({}) == {}
+    assert wc.draw_config({"AUTOPILOT_WEB_PIXEL_RATIO": "0.5", "AUTOPILOT_WEB_LEAN": "1"}) == {"pixelRatio": 0.5,
+                                                                                              "lean": True}
+    for bad in ({"AUTOPILOT_WEB_PIXEL_RATIO": "0"}, {"AUTOPILOT_WEB_PIXEL_RATIO": "9"},
+                {"AUTOPILOT_WEB_PIXEL_RATIO": "half"}, {"AUTOPILOT_WEB_LEAN": "0"}):
+        assert wc.draw_config(bad) == {}, bad
+

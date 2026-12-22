@@ -8,6 +8,7 @@ folder with build/ and examples/jsm/), so nothing is fetched from the network. W
 pages import 'aura-kit' from a small stand-in (tests/fixtures/web/_kit/kit.js)."""
 
 import base64
+import json
 import os
 import time
 
@@ -68,6 +69,20 @@ def counter(backend):
     """The petal counter's number, as the page shows it (its <strong> in #petal-count)."""
     texts = op(backend, "screen")["texts"]
     return next((v for k, v in texts.items() if k.startswith("#petal-count > strong")), None)
+
+
+def first_pixel(png):
+    """The top-left pixel of a PNG (whatever a row's filter, its first pixel is stored as it is)."""
+    import struct
+    import zlib
+
+    at, data = 8, b""
+    while at < len(png):
+        n, kind = struct.unpack(">I4s", png[at:at + 8])
+        if kind == b"IDAT":
+            data += png[at + 8:at + 8 + n]
+        at += 12 + n
+    return tuple(zlib.decompress(data)[1:4])
 
 
 def errors(backend):
@@ -337,3 +352,54 @@ renderer.setAnimationLoop(() => {
     finally:
         backend.close()
 
+
+
+def test_drawing_less_reports_its_frame_times_and_draws_a_smaller_buffer(tmp_path):
+    from autopilot.engines import web_connector as wc
+
+    frames = tmp_path / "frames.jsonl"
+    backend = wc.WebBackend(os.path.join(FIXTURES, "fx-petals"), THREE, os.path.join(FIXTURES, "_kit"),
+                            viewport=(800, 450), draw={"pixelRatio": 0.5, "lean": True}, frames_file=str(frames))
+    try:
+        assert backend.handle("session", {"action": "start"})[0]["drawn"]
+        size = op(backend, "rc", verb="call", body={"objectPath": "page", "functionName": "eval", "parameters": {
+            "args": ["(() => { const c = document.querySelector('canvas'); const gl = c.getContext('webgl2');"
+                     " return [c.width, c.height, gl.getContextAttributes().antialias]; })()"]}})["value"]
+        assert size == [400, 225, False]  # (half the pixels a side, and no multisampling)
+        assert wait_for(lambda: frames.exists() and sum(len(json.loads(x)["intervals"]) for x in frames.open()) > 3)
+        line = json.loads(frames.read_text().splitlines()[-1])
+        assert line["pixel_ratio"] == 0.5 and line["lean"] == {"shadows_off": 0, "passes_skipped": 0, "to_screen": 0}
+        assert counter(backend) == "4,800"
+    finally:
+        backend.close()
+
+
+def test_lean_drawing_skips_a_post_processing_pass_and_draws_the_scene_to_the_screen(tmp_path):
+    from autopilot.engines import web_connector as wc
+
+    (tmp_path / "index.html").write_text("""<!doctype html><body style="margin:0"><script type="module">
+import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer(); renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true; document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x00ff00);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 100); camera.position.set(0, 0, 5);
+const target = new THREE.WebGLRenderTarget(innerWidth, innerHeight);
+const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ color: 0xff0000 }));
+const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+renderer.setAnimationLoop(() => {  // (as a composer does: the scene into a buffer, then a pass to the screen)
+  renderer.setRenderTarget(target); renderer.render(scene, camera);
+  renderer.setRenderTarget(null); renderer.render(quad, ortho);
+});
+</script></body>""")
+    backend = wc.WebBackend(str(tmp_path), THREE, draw={"lean": True})
+    try:
+        assert backend.handle("session", {"action": "start"})[0]["drawn"]
+        time.sleep(0.5)
+        f = op(backend, "rc", verb="call", body={"objectPath": "page", "functionName": "eval", "parameters": {
+            "args": ["window.__ap.op('frames').lean"]}})["value"]
+        assert f["shadows_off"] == 1 and f["passes_skipped"] > 3 and f["to_screen"] > 3, f
+        png = backend.call(lambda: backend.page.screenshot(type="png"))
+        r, g, b = first_pixel(png)
+        assert g > 200 and r < 60, (r, g, b)  # (the scene's green, not the pass's red)
+    finally:
+        backend.close()

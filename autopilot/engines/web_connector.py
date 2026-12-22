@@ -122,6 +122,24 @@ def viewport_size():
     return VIEWPORT
 
 
+def draw_config(env=None):
+    """How the probe draws the page (window.__apConfig), for a machine that draws in software; all off by default:
+    AUTOPILOT_WEB_PIXEL_RATIO (the most device pixels per CSS pixel, 0.1 to 4: 0.5 draws a quarter of the pixels),
+    AUTOPILOT_WEB_LEAN=1 (shadow maps, post-processing passes and multisample antialiasing off while Autopilot
+    plays)."""
+    env = os.environ if env is None else env
+    cfg = {}
+    try:
+        ratio = float(env.get("AUTOPILOT_WEB_PIXEL_RATIO") or 0)
+        if 0.1 <= ratio <= 4:
+            cfg["pixelRatio"] = ratio
+    except ValueError:
+        pass
+    if (env.get("AUTOPILOT_WEB_LEAN") or "").strip().lower() in ("1", "true", "on", "yes"):
+        cfg["lean"] = True
+    return cfg
+
+
 def key_name(key):
     """An FKey name (or a DOM code) as Playwright's key."""
     k = str(key)
@@ -243,7 +261,7 @@ class WebBackend:
     """The protocol's requests answered in a headless Chromium (Playwright) showing the page."""
 
     def __init__(self, folder, three_dir=None, kit_dir=None, headless=True, emit=None, viewport=None,
-                 console_file=None):
+                 console_file=None, draw=None, frames_file=None):
         from .web import Web
 
         self.engine = Web()
@@ -251,6 +269,8 @@ class WebBackend:
         self.server = PageServer(self.folder, three_dir, kit_dir)
         self.emit = emit or (lambda event: None)
         self.viewport = viewport or viewport_size()
+        self.draw = draw_config() if draw is None else dict(draw)
+        self.frames_file = frames_file
         self.headless = headless
         self.console_file = console_file
         self.jobs = queue.Queue()
@@ -272,10 +292,27 @@ class WebBackend:
             self.server.close()
             raise self.start_error or RuntimeError("the browser didn't start in 60 s")
         threading.Thread(target=self._lease_worker, name="web-leases", daemon=True).start()
+        if self.frames_file:
+            threading.Thread(target=self._frame_worker, name="web-frames", daemon=True).start()
 
     @property
     def t(self):
         return round(time.monotonic() - self.t0, 3)
+
+    def _frame_worker(self):
+        """Every half second: the page's real frame times since the last read, a JSON line each to frames_file."""
+        while not self.stopped.wait(0.5):
+            if not self.page or not self.running:
+                continue
+            try:
+                f = self.call(lambda: self.page and self.page.evaluate("window.__ap && window.__ap.op('frames')"),
+                              timeout=30) or {}
+            except Exception:
+                continue
+            with open(self.frames_file, "a", encoding="utf-8") as out:
+                out.write(json.dumps({"wall": round(time.time(), 3), "t": self.t, "real": f.get("real"),
+                                      "intervals": f.get("intervals") or [], "pixel_ratio": f.get("pixel_ratio"),
+                                      "lean": f.get("lean")}) + "\n")
 
     # -- the browser's thread ------------------------------------------------------------------------------------
 
@@ -290,6 +327,7 @@ class WebBackend:
             self.browser = self.pw.chromium.launch(headless=self.headless, args=gl_flags() + [
                 "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--hide-scrollbars"])
             self.context = self.browser.new_context(viewport={"width": self.viewport[0], "height": self.viewport[1]})
+            self.context.add_init_script(f"window.__apConfig = {json.dumps(self.draw)};")
             self.context.add_init_script(probe)
         except BaseException as e:  # (no Playwright, no Chromium: the caller raises it, at once)
             self.start_error = e
@@ -949,6 +987,7 @@ def main(argv=None):
     c.add_argument("--log", help="also write what the connector says to this file")
     c.add_argument("--console", help="also append the page's console errors and warnings to this file")
     c.add_argument("--retry", type=float, default=60.0, help="seconds to keep trying to reach the brain")
+    c.add_argument("--frames", help="also write the page's frame times to this file (JSON lines, every half second)")
     args = ap.parse_args(argv)
     from websockets.sync.client import connect
 
@@ -967,7 +1006,8 @@ def main(argv=None):
         log(f"no index.html at {args.project}")
         return 2
     try:
-        backend = WebBackend(folder, args.three, args.kit, headless=not args.watch, console_file=args.console)
+        backend = WebBackend(folder, args.three, args.kit, headless=not args.watch, console_file=args.console,
+                             frames_file=args.frames)
     except Exception as e:
         log(f"the browser didn't start: {type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}")
         return 2
